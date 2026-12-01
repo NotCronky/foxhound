@@ -51,9 +51,13 @@ start from the known-good setup above and change one thing at a time.
    `/EXPORT:...,DATA`, gate those args. Smoke tests:
    `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=wine cargo xwin test --workspace` (skip the
    dxil.dll validator tests at first).
-2. **Fixed vkd3d-proton** — rebuild `~/src/vkd3d-proton` (dxil-spirv submodule at the fixed
-   revision), copy `d3d12.dll`/`d3d12core.dll` beside `victory.exe`. Write the exact build
-   steps into `docs/linux-proton.md` so they are not lost again.
+2. **Fixed vkd3d-proton** — done: `scripts/build-vkd3d-linux.sh [release|diag]`. It pins
+   vkd3d-proton `2576c0b4` (2026-11-12) with its dxil-spirv submodule moved to `4096eb8d`
+   (2026-11-27, newer than vkd3d's own pin), builds with meson + mingw-w64
+   (`build-win64.txt` cross file, release, no tests/extras) into `build-foxhound`, and copies
+   `d3d12.dll` and `d3d12core.dll` beside `victory.exe`. The fresh build matches the
+   known-good DLLs' sizes. Upstream vkd3d-proton master now pins dxil-spirv `993e868a`, past
+   the fix; moving to it is a later, separate test.
 3. **Launch script** — add `scripts/play-proton.sh` (port of VIctory-NVIDIA's), adjusted for
    foxhound: `run <game> --execute` (foxhound has no `play`/`--set`; check its CLI and pass the
    switches as env, which Wine forwards), Proton Experimental default, the env above,
