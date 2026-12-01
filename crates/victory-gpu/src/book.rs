@@ -90,8 +90,39 @@ fn with<T>(f: impl FnOnce(&mut Book) -> T) -> T {
     f(BOOK.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Book::default))
 }
 
+/// GPU addresses to watch (`VICTORY_WATCH_VA=0x58d249000,0x7017ff000`,
+/// hex, the addresses of an `Xid 31` in the kernel log; the bits above 40
+/// are dropped): whatever of ours is made or let go over one, and every root
+/// descriptor set within 64 KiB below one, is logged as it happens, so the
+/// owner is named even when the fault comes as the game quits.
+fn watched() -> &'static [u64] {
+    static AT: OnceLock<Vec<u64>> = OnceLock::new();
+    AT.get_or_init(|| {
+        let at: Vec<u64> = std::env::var("VICTORY_WATCH_VA")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|v| u64::from_str_radix(v.trim().trim_start_matches("0x").replace('_', "").as_str(), 16).ok())
+            .map(|v| v & VA_MASK)
+            .collect();
+        if !at.is_empty() {
+            tracing::warn!(?at, "watching GPU addresses (VICTORY_WATCH_VA)");
+        }
+        at
+    })
+}
+
+const VA_MASK: u64 = (1 << 40) - 1;
+
+fn watch_hit(start: u64, size: u64) -> Option<u64> {
+    let start = start & VA_MASK;
+    watched().iter().copied().find(|&a| a >= start && a - start < size.max(1))
+}
+
 impl Book {
     fn add(&mut self, object: usize, start: u64, size: u64, what: String, now: u64) -> u64 {
+        if let Some(at) = watch_hit(start, size) {
+            tracing::warn!(at = format_args!("{at:#x}"), start = format_args!("{start:#x}"), size, %what, "watched address: made");
+        }
         self.next += 1;
         let id = self.next;
         self.by_start.insert((start, id), ());
@@ -107,6 +138,16 @@ impl Book {
 
     fn remove(&mut self, id: u64, object: usize, now: u64) {
         if let Some(entry) = self.live.remove(&id) {
+            if let Some(at) = watch_hit(entry.start, entry.size) {
+                tracing::warn!(
+                    at = format_args!("{at:#x}"),
+                    start = format_args!("{:#x}", entry.start),
+                    size = entry.size,
+                    what = %entry.what,
+                    lived_ms = now.saturating_sub(entry.made),
+                    "watched address: let go"
+                );
+            }
             self.by_start.remove(&(entry.start, id));
             if entry.size > LONG {
                 self.long.retain(|&l| l != id);
@@ -409,6 +450,20 @@ pub(crate) fn named(object: &ID3D12Object, what: impl FnOnce() -> String) {
 /// A root descriptor was set by address.
 pub(crate) fn root(gpu: u64, bytes: u64) {
     if on() {
+        if let Some(at) = watch_hit(gpu, 1 << 16) {
+            static SAID: AtomicU64 = AtomicU64::new(0);
+            if SAID.fetch_add(1, Ordering::Relaxed) < 200 {
+                let owner = with(|b| b.holders(gpu).first().map(|e| format!("{} at {:#x}+{:#x}", e.what, e.start, e.size)));
+                tracing::warn!(
+                    at = format_args!("{at:#x}"),
+                    gpu = format_args!("{gpu:#x}"),
+                    bytes_left_in_copy = bytes,
+                    reaches = at >= (gpu & VA_MASK) + bytes,
+                    owner = owner.as_deref().unwrap_or("none known"),
+                    "watched address: a root descriptor set below it"
+                );
+            }
+        }
         let mut roots = ROOTS.lock().unwrap_or_else(|e| e.into_inner());
         if roots.len() >= 16_384 {
             roots.pop_front();
