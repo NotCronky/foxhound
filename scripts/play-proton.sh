@@ -163,6 +163,10 @@ declare -A s=(
   # left unhandled under Wine, whose changes of protection are slower (crash at the FSR set-up, 3 of 3 runs;
   # 7 minutes without a crash this way).
   [VICTORY_FAULT_UNLOCKED]=0 [VICTORY_FAULT_ASK]=1
+  # Proton: a hole in title memory asked about once in 15 frames, not at every refresh. Wine answers
+  # VirtualQuery in 150-450 us (Windows: ~1 us); asking each of the pool's page-sized holes was 85-94% of
+  # that time, 14,000-55,000 questions in 10 s, and the title's page mappings waited behind them.
+  [VICTORY_HOLES_CALM]=15
 )
 if [[ $console == series-x ]]; then
   case "$res" in

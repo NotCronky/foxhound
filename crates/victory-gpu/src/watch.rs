@@ -2386,6 +2386,30 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
     Some(written)
 }
 
+/// For how many frames a hole that [`guard_locked`] asked Windows about is
+/// taken for still a hole (`VICTORY_HOLES_CALM`; 0, the default: asked at
+/// every refresh, as before).
+///
+/// Why: a hole is asked about in case an ordinary commit filled it with no
+/// word of the runtime's (a mapping of the runtime's is told, and takes the
+/// block out of the holes at once). The title's pool is placeholders a page
+/// apart, so each hole is a region of its own and one question each, every
+/// refresh. On Windows that is a microsecond; under Wine (Proton) the
+/// question walks the region's pages behind the process's one lock on
+/// virtual memory: 150 to 450 us, 14,000 to 55,000 questions in 10 s of
+/// play, 85 to 94% of all `VirtualQuery` time (timeline2 tl.60 to tl.225,
+/// 2026-12-01), and the title's page mappings wait behind them. What it
+/// may cost: a hole filled with no word of the runtime's is copied that
+/// many frames late.
+fn holes_calm() -> u64 {
+    static N: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("VICTORY_HOLES_CALM").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
+}
+
+/// The frame each hole was last asked about in ([`holes_calm`]).
+static HOLES_ASKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, u64>>> =
+    std::sync::LazyLock::new(Default::default);
+
 /// [`guard`] of the blocks `[first, last)`, known to be view memory, with the guards' lock `g` held on
 /// entry; the lock (taken anew) is handed back with the blocks written. Its callers hold the range
 /// ([`Asking`]).
@@ -2411,7 +2435,18 @@ fn guard_locked(
     };
     let mut came: Vec<(usize, bool)> = Vec::new();
     let mut uncommitted_until = first;
+    let (calm, now) = (holes_calm(), crate::frame::current());
+    let mut asked_at = HOLES_ASKED.lock().unwrap_or_else(|e| e.into_inner());
     for block in unsure {
+        if calm != 0 {
+            // Asked a moment ago and a hole then: not asked again yet.
+            match asked_at.get(&block) {
+                Some(&at) if now.saturating_sub(at) < calm => continue,
+                _ => {
+                    asked_at.insert(block, now);
+                }
+            }
+        }
         // One question for the blocks of a region.
         if block >= uncommitted_until {
             uncommitted_until = uncommitted_end(block);
@@ -2424,6 +2459,10 @@ fn guard_locked(
             came.push((block, is_view(block * BLOCK, (block + 1) * BLOCK)));
         }
     }
+    if asked_at.len() > 1 << 20 {
+        asked_at.clear();
+    }
+    drop(asked_at);
     let rest = rest();
     let mut g = guards_timed();
     #[cfg(feature = "diagnostics")]
@@ -2584,6 +2623,7 @@ pub(crate) fn guard_ahead(ranges: &[(usize, usize)]) {
 /// copied a frame for them, 255 copies a frame reading around holes).
 /// `VICTORY_GUARD_HOLES=0` looks at the first address only, as before.
 fn is_view(start: usize, end: usize) -> bool {
+    let _asked = crate::timeline::span("ask: is a view");
     use windows_sys::Win32::System::Memory::{
         MEM_COMMIT, MEM_MAPPED, MEMORY_BASIC_INFORMATION, VirtualQuery,
     };
@@ -2811,6 +2851,7 @@ fn protect_here(g: &mut Guards, from: usize, to: usize) {
 
 /// The end (exclusive) of the whole uncommitted blocks starting at `block`.
 fn uncommitted_end(block: usize) -> usize {
+    let _asked = crate::timeline::span("ask: uncommitted to");
     use windows_sys::Win32::System::Memory::{
         MEM_FREE, MEM_RESERVE, MEMORY_BASIC_INFORMATION, VirtualQuery,
     };
@@ -3224,6 +3265,7 @@ fn came_back(at: usize, write: bool) -> bool {
 
 /// Whether `at` is in a committed page of a view that can be read.
 fn readable_view(at: usize) -> bool {
+    let _asked = crate::timeline::span("ask: readable view");
     use windows_sys::Win32::System::Memory::{
         MEM_COMMIT, MEM_MAPPED, MEMORY_BASIC_INFORMATION, PAGE_READONLY, PAGE_READWRITE, VirtualQuery,
     };
@@ -3710,6 +3752,7 @@ pub(crate) fn install() {
 
 /// Whether `at` is committed read-write memory now.
 fn writable(at: usize) -> bool {
+    let _asked = crate::timeline::span("ask: writable");
     use windows_sys::Win32::System::Memory::{
         MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_READWRITE, VirtualQuery,
     };

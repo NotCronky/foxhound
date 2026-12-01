@@ -2028,6 +2028,7 @@ fn by_views() -> bool {
 /// Whether `[at, at + len)` is committed memory (streamed textures may be
 /// unmapped until their pages arrive).
 pub(crate) fn committed(at: *const u8, len: usize) -> bool {
+    let _asked = crate::timeline::span("ask: committed");
     if crate::watch::soft().is_some() {
         // Views the runtime keeps in its books alone (`VICTORY_SOFT_VIEWS`)
         // are committed as far as the title goes, and stay as they are;
