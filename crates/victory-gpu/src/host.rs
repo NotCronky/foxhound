@@ -11975,7 +11975,7 @@ impl Host {
         };
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
-            Width: size.max(1),
+            Width: size.max(1) + buffer_tail(),
             Height: 1,
             DepthOrArraySize: 1,
             MipLevels: 1,
@@ -12060,7 +12060,7 @@ impl Host {
         };
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
-            Width: size.max(1),
+            Width: size.max(1) + buffer_tail(),
             Height: 1,
             DepthOrArraySize: 1,
             MipLevels: 1,
@@ -12116,7 +12116,7 @@ impl Host {
         };
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
-            Width: size.max(1),
+            Width: size.max(1) + buffer_tail(),
             Height: 1,
             DepthOrArraySize: 1,
             MipLevels: 1,
@@ -12153,6 +12153,24 @@ impl Host {
             }
         }
     }
+}
+
+/// Bytes made past the end of every host buffer of title memory
+/// (`VICTORY_BUFFER_TAIL_KB`; 0 unless set, `scripts/play-proton.sh` sets
+/// 64). Callers see the size they asked for; the tail is never written.
+///
+/// Why: a root view is a bare GPU address, and a shader reads its constant
+/// buffer up to the size it declares, with no bounds: past the end of a host
+/// copy there may be no memory at all. Under Proton (vkd3d-proton, NVIDIA)
+/// such a read is a GPU page fault that loses the device: every run of
+/// 2026-12-01 froze on `NVRM: Xid 31 ... GPCCLIENT_GCC ... FAULT_PDE` (the
+/// constant cache), at addresses ending in the same few pages
+/// (`0x5_8d249000`, `0x5_8d7ff000`, `0x7_017ff000`), 1.5 to 14 minutes in.
+/// (Giving such views a 64 KiB copy in list scratch memory instead lost the
+/// device at once, Xid 32.)
+pub(crate) fn buffer_tail() -> u64 {
+    static N: OnceLock<u64> = OnceLock::new();
+    *N.get_or_init(|| std::env::var("VICTORY_BUFFER_TAIL_KB").ok().and_then(|v| v.trim().parse::<u64>().ok()).map_or(0, |kb| kb << 10))
 }
 
 /// For adapters without device-removed data (the software one): the last

@@ -167,6 +167,10 @@ declare -A s=(
   # VirtualQuery in 150-450 us (Windows: ~1 us); asking each of the pool's page-sized holes was 85-94% of
   # that time, 14,000-55,000 questions in 10 s, and the title's page mappings waited behind them.
   [VICTORY_HOLES_CALM]=15
+  # Proton: 64 KiB of spare memory past every host buffer copy. A root constant buffer near a copy's end is read
+  # past it; on Windows that reads neighbouring memory, under Proton on NVIDIA it was a GPU page fault (Xid 31)
+  # that ended every run of 2026-12-01.
+  [VICTORY_BUFFER_TAIL_KB]=64
 )
 if [[ $console == series-x ]]; then
   case "$res" in
