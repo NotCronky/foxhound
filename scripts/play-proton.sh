@@ -69,6 +69,18 @@ if [[ -f "$(dirname "$victory")/d3d12core.dll" ]]; then
 else
   echo "note: no d3d12core.dll beside victory.exe; Proton's vkd3d-proton may stall on some pipelines" >&2
 fi
+# Microsoft's d3dcompiler_47.dll beside victory.exe, in place of Wine's: the layer compiles its own helper
+# shaders at run time (composer, argument clamp, ambient light, copies), and Wine's compiler rejects parts of
+# them (e.g. InterlockedOr on RWByteAddressBuffer), so those passes were skipped or draws dropped.
+# VICTORY_D3DCOMPILER=<path to an x64 d3dcompiler_47.dll> copies one there (any Windows install, Edge or
+# a game ships one; nothing of Microsoft's is in this repository).
+d3dc="$(dirname "$victory")/d3dcompiler_47.dll"
+[[ -n "${VICTORY_D3DCOMPILER:-}" && ! -f "$d3dc" ]] && cp "$VICTORY_D3DCOMPILER" "$d3dc"
+if [[ -f "$d3dc" ]]; then
+  export WINEDLLOVERRIDES="d3dcompiler_47=n${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+else
+  echo "note: no d3dcompiler_47.dll beside victory.exe (VICTORY_D3DCOMPILER); some of the layer's own passes fail under Wine" >&2
+fi
 # A large NVIDIA shader cache that is never trimmed, so Vulkan pipelines survive between runs.
 export __GL_SHADER_DISK_CACHE=1 __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
 export __GL_SHADER_DISK_CACHE_SIZE="${__GL_SHADER_DISK_CACHE_SIZE:-10737418240}"
