@@ -655,11 +655,19 @@ fn where_the_card_reads(heap: &ID3D12Heap, texture: &ID3D12Resource, piece: Piec
     let into = base - block - piece.start;
     // SAFETY: a live texture.
     let desc = unsafe { texture.GetDesc() };
-    // The first level's bytes, as a copy would have them.
+    // The first level's bytes, as a copy would have them, but no more than
+    // the driver says the whole texture takes: a copy's rows are padded to
+    // 256 bytes, so a narrow texture's footprint is far more than its memory
+    // (4x2048 BC1: 0x1ff08 for a copy, one 64 KiB piece on the card; run
+    // 2026-12-01 08:43 said so loudly, wrongly).
     let mut level = 0u64;
     if let Some(host) = crate::host::made_host() {
-        // SAFETY: plain query of a valid description.
+        // SAFETY: plain queries of a valid description.
         unsafe { host.device.GetCopyableFootprints(&desc, 0, 1, 0, None, None, None, Some(&raw mut level)) };
+        let size = unsafe { host.device.GetResourceAllocationInfo(0, &[desc]) }.SizeInBytes;
+        if size != u64::MAX {
+            level = level.min(size);
+        }
     }
     if into + level > piece.len {
         let n = SAID.fetch_add(1, Ordering::Relaxed) + 1;
