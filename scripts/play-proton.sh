@@ -217,7 +217,7 @@ fi
 
 stamp="$(date +%Y%m%d-%H%M%S)"
 log="$logdir/foxhound-$stamp.log"
-[[ -n "${VICTORY_LOG:-}${RUST_LOG:-}" ]] || export VICTORY_LOG=warn
+[[ -n "${VICTORY_LOG:-}${RUST_LOG:-}" ]] || export VICTORY_LOG=warn,victory_gpu::vram=info  # the card-memory ledger (VICTORY_VRAM_MANAGER) reports at info
 { echo "# console=$console build=$build proton=$PROTONPATH switches: $switches"; } > "$log"
 echo "Log: $log"
 "${wrap[@]}" umu-run "$victory" run "$(winpath "$game")" --console "$console" --execute 2>&1 | tee -a "$log"
