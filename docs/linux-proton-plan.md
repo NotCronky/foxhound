@@ -154,3 +154,20 @@ The whole-run numbers are dominated by what came after 6 minutes, described belo
 - The "changed after its upload with nothing to tell of it" warnings are not new: 200 (the cap) in the 07:35 run, before the tail fix.
 - Lead hypothesis: once the card is full, textures wait, and faces are drawn without their detail, normal and roughness maps. Not yet confirmed.
 - Next test: an A/B run with `--set VICTORY_BUFFER_TAIL_KB=0`, noting whether faces look wrong before the card fills (about 6 min).
+
+### Card-memory ledger runs (2026-12-01, 08:22 and 08:29)
+
+`VICTORY_VRAM_MANAGER=ledger` (commit `a3db74c`) counts the card's memory by class. It accounts for about 88% of what the driver reports; the rest (~1.5 GB) is vkd3d-proton's own memory and makers not hooked.
+
+**08:22 run, 64 MiB texture blocks:**
+- The card was full (13.1 of 13.7 GB) 2 minutes after the world began loading.
+- Texture blocks: 7.2 GB, of which 5.1–6.4 GB in use. A block goes back only when empty, so 1.1–2.1 GB stayed free inside blocks. When the sweep let 1.3 GB of textures go, the blocks stayed at 7,232 MB.
+- Card buffers (windows) 3.0 GB, host textures 1.4 GB. Upload buffers: ~7 GB, in the PC's memory.
+- First "no room" at 08:27:36; Xid 31 (`0x5_8d249000`, `0x7_0d249000`, `0x6_01492000`) at 08:28:06, with use at 99% of the budget.
+
+**08:29 run, `VICTORY_TEXTURE_BLOCK_MB=16`:**
+- After 70 s of play, blocks held 4,288 MB with 4,282 MB in use: almost no space lost inside blocks so far. The run was too short to see the sweep.
+- **Xid 31 at `0x5_8d249000` at 08:30:25, with the card at 69% of its budget (9.96 of 14.35 GB).** So the GPU fault does not need a full card. The earlier link between "no room" and the fault was timing, not cause.
+- The fault address `0x5_8d249000` repeats across processes and runs: a fixed allocation is read after it is gone, or one that never existed. 20 s before, the log had "constant buffer not 256-byte aligned on the host address=0x4da2ef90".
+
+**Next:** a diagnostics build with `VICTORY_D3D12_DRED=1`, so `book::at_loss` names what owned `0x5_8d249000` and when it went.
