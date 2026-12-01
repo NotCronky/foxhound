@@ -171,3 +171,5 @@ The whole-run numbers are dominated by what came after 6 minutes, described belo
 - The fault address `0x5_8d249000` repeats across processes and runs: a fixed allocation is read after it is gone, or one that never existed. 20 s before, the log had "constant buffer not 256-byte aligned on the host address=0x4da2ef90".
 
 **Next:** a diagnostics build with `VICTORY_D3D12_DRED=1`, so `book::at_loss` names what owned `0x5_8d249000` and when it went.
+
+**08:32 diagnostics run (`--build diag`, `VICTORY_D3D12_DRED=1`, 16 MiB blocks):** played ~7 minutes without a crash, at a very low frame rate (the diagnostics build). One "no room" at 08:34:42. Xid 31 at `0x7_0d249000` and `0x7_017ff000` came at 08:39:23, one second after the last log line, as the game was quit: the same addresses fault while it tears down and frees memory, with no device-loss report (the process was going). A slower frame rate kept the fault away during play. Both point to memory freed while the GPU still reads it, which is step 2 of `docs/vram-manager-design.md`.
