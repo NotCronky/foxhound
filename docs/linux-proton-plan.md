@@ -140,3 +140,17 @@ The whole-run numbers are dominated by what came after 6 minutes, described belo
 - GCC is the GPU's constant cache. A shader read constants, or a root descriptor, at a GPU virtual address whose memory had been freed or was never mapped.
 - vkd3d-proton passes root CBV/SRV/UAV as raw GPU addresses, which have no robustness, so a dangling one faults the device. The Windows driver may tolerate it where Linux does not.
 - Suspects: a root or constant-buffer view of a host buffer that was let go (windows outside buffers: 681 let go, 3.2 GB), or one made from an address off its copy ("constant buffer not 256-byte aligned on the host" is in the logs).
+
+### Tail padding and the 07:52 release run (2026-12-01)
+
+**`VICTORY_BUFFER_TAIL_KB=64` (`fdfba3b`) delays the fault but does not fix it.**
+- `VICTORY_CBV_PAD` (scratch copies of root CBVs) lost the device at boot (Xid 32) and was reverted.
+- `VICTORY_BUFFER_TAIL_KB` leaves spare memory past each host buffer copy. With 64 KiB, the 07:52 run went past the usual freeze point.
+- At 07:57:31 the device was removed (`0x887A0005`). The kernel shows Xid 31 `FAULT_PDE` at `0x4005_8d7ff000` and `0x7_01491000`, the same `0x5_8d7ff000` page as earlier runs.
+- `FAULT_PDE` usually means a whole 2 MiB region has no page table behind it. A read a few KB past a copy would not look like that, so padding cannot be the full fix. Likely cause: a region is freed or unmapped while a list still reads it.
+- The card first had no room at 07:56:10 ("the card has no room for more; they wait"), 81 s before the fault. Memory pressure may be involved; not proven.
+
+**Faces looked like clay and sweaty in that run.**
+- The "changed after its upload with nothing to tell of it" warnings are not new: 200 (the cap) in the 07:35 run, before the tail fix.
+- Lead hypothesis: once the card is full, textures wait, and faces are drawn without their detail, normal and roughness maps. Not yet confirmed.
+- Next test: an A/B run with `--set VICTORY_BUFFER_TAIL_KB=0`, noting whether faces look wrong before the card fills (about 6 min).
