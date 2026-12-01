@@ -58,12 +58,17 @@ start from the known-good setup above and change one thing at a time.
    `d3d12.dll` and `d3d12core.dll` beside `victory.exe`. The fresh build matches the
    known-good DLLs' sizes. Upstream vkd3d-proton master now pins dxil-spirv `993e868a`, past
    the fix; moving to it is a later, separate test.
-3. **Launch script** — add `scripts/play-proton.sh` (port of VIctory-NVIDIA's), adjusted for
-   foxhound: `run <game> --execute` (foxhound has no `play`/`--set`; check its CLI and pass the
-   switches as env, which Wine forwards), Proton Experimental default, the env above,
-   `VICTORY_PIPELINE_WAIT_MS=0`, `VICTORY_GUARD_HOT=50`, fixed `WINEPREFIX`, fixed exe path
-   (the driver caches pipelines per program path), per-run logs, `game-performance` wrapper,
-   a `preload` mode.
+3. **Launch script** — done: `scripts/play-proton.sh <game folder>`, the Linux counterpart of
+   `play-foxhound.ps1` with the same options (`--series-s`, `--res`, `--dlss`, `--framegen`,
+   `--fps`, `--build`, `--prepare-only`, `--no-prepare`, `--set K=V`) and the same switch set,
+   plus `VICTORY_PIPELINE_WAIT_MS=0`. Switches go as environment (Wine forwards them). Proton
+   Experimental by default, prefix `~/Games/umu/foxhound`, NVAPI on, the built vkd3d-proton
+   loaded when present, 10 GB NVIDIA shader cache, `game-performance` wrapper, logs in
+   `~/.local/state/foxhound/logs`. `scripts/play-proton.sh -- <args>` runs any victory.exe
+   command (e.g. `-- config`).
+   Found: Proton's `run` verb goes through steam.exe and drops console output; the script
+   sets the prefix up once with `run` (that installs nvapi64/nvngx) and runs everything with
+   `PROTON_VERB=runinprefix`, which keeps it.
 4. **Agility SDK under Wine** — port `VICTORY_WINDOWS_BUILD` or skip the Agility prompt when
    `on_wine()`; keep `d3d12.dll` delay-loaded so the override from step 2 wins.
 5. **First runs, no DLSS** — `victory.exe config`, then the title with Series S profile,
