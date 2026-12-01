@@ -87,3 +87,34 @@ start from the known-good setup above and change one thing at a time.
 - Win32-only features (keep-awake, page-file warning, registry GPU pick) may warn or need
   their `VICTORY_*` switch off.
 - Expect lower fps than the README's Windows figures on NVIDIA + vkd3d-proton.
+
+## Stutter under Proton: findings of 2026-12-01
+
+**Cause of the burst freezes: `VirtualQuery` under Wine.**
+- On Windows a `VirtualQuery` call takes about 1 µs. Under Wine it takes 150–450 µs, because Wine walks the region's pages behind the process's one virtual-memory lock.
+- The diag timelines had 14,000–55,000 such calls in 10 s.
+- 85–94% of that time came from `uncommitted_end` in `watch.rs` `guard_locked`. It asks once per page-sized hole in the title's pool, at every refresh.
+- The title's `XMemMapPhysicalPages` waited behind that lock. It was the top item in the slow frames' wait chains (3.1–3.9 s of every 10 s recording during bursts).
+- Found with `ask: ...` timeline spans around each `VirtualQuery` site (timeline2 run).
+
+**Fix: `VICTORY_HOLES_CALM=15`** (Proton default; 0 elsewhere). A hole is asked about once in 15 frames, not at every refresh.
+
+**Tried and dropped:** `VICTORY_SOFT_VIEWS=1`, which keeps the title's own mappings out of Windows as well. Under Proton the title crashed about 6 s in (null read at image+0x3d5ebe).
+
+**Measured** (release build, 800 s, Series S, DLSS off):
+
+| | Baseline (10 min) | With the fix |
+|---|---|---|
+| First 6 minutes | — | 15–30 fps, median ~40 ms |
+| Frames > 100 ms, first 270 s | ~1.0 a second | 0.52 a second (about halved) |
+| Whole run: median frame time | 33.4 ms | 42.7 ms |
+| Whole run: frames > 100 ms | 605 | 1,871 |
+| Whole run: average fps | — | 15.2 |
+
+The whole-run numbers are dominated by what came after 6 minutes, described below.
+
+**Open: the card runs out of memory after about 6 minutes.**
+- Video memory climbed steadily to 15.6 GB of 16.
+- At 374 s the log says "textures picked by index: the card has no room for more; they wait". From then on the run held at 5–10 fps until the game froze.
+- `VICTORY_VRAM_BUDGET_MB=10240` did not help earlier.
+- Next: find what fills the card (textures picked by index that are never let go, or repeated "changed after its upload" re-uploads) and evict it.
