@@ -461,7 +461,9 @@ fn sweep() {
     if crate::residency::pressured() {
         trim_spare_chunks();
     }
-    crate::pool::room(host().and_then(|h| h.video_memory()));
+    let memory = host().and_then(|h| h.video_memory());
+    crate::vram::report(memory);
+    crate::pool::room(memory);
     crate::pipeline::trim_library();
     crate::shadow::let_go_idle();
     crate::texture::let_go_idle();
@@ -985,7 +987,6 @@ pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
 static HOST: OnceLock<Option<Host>> = OnceLock::new();
 
 /// The host GPU if it is made already.
-#[cfg(feature = "diagnostics")]
 pub(crate) fn made_host() -> Option<&'static Host> {
     HOST.get()?.as_ref()
 }
@@ -10669,6 +10670,7 @@ impl Host {
                 &mut buffer,
             )
         };
+        if made.is_ok() && let Some(b) = &buffer { crate::vram::made(b, crate::vram::Class::Readback); }
         match made {
             Ok(()) => buffer,
             Err(e) => {
@@ -10717,6 +10719,7 @@ impl Host {
                     b.Map(0, None, Some(&mut data))
                 })
         };
+        if made.is_ok() && let Some(b) = &buffer { crate::vram::made(b, crate::vram::Class::Upload); }
         #[cfg(feature = "diagnostics")]
         if made.is_ok()
             && let Some(b) = &buffer
@@ -10778,6 +10781,7 @@ impl Host {
                     b.Map(0, None, Some(&mut data))
                 })
         };
+        if made.is_ok() && let Some(b) = &buffer { crate::vram::made(b, crate::vram::Class::Upload); }
         #[cfg(feature = "diagnostics")]
         if made.is_ok()
             && let Some(b) = &buffer
@@ -12007,6 +12011,7 @@ impl Host {
                     b.Map(0, None, Some(&mut data))
                 })
         };
+        if made.is_ok() && let Some(b) = &buffer { crate::vram::made(b, crate::vram::Class::Upload); }
         #[cfg(feature = "diagnostics")]
         if made.is_ok()
             && let Some(b) = &buffer
@@ -12096,6 +12101,7 @@ impl Host {
                     b.Map(0, None, Some(&mut data))
                 })
         };
+        if made.is_ok() && let Some(b) = &buffer { crate::vram::made(b, crate::vram::Class::CardBuffer); }
         match made {
             Ok(()) => Some((buffer?, data.cast())),
             Err(e) => {
@@ -12140,6 +12146,7 @@ impl Host {
                 &mut buffer,
             )
         };
+        if made.is_ok() && let Some(b) = &buffer { crate::vram::made(b, crate::vram::Class::CardBuffer); }
         #[cfg(feature = "diagnostics")]
         if let Some(b) = &buffer {
             crate::book::made(b, || "an unordered access buffer".into());

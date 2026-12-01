@@ -929,6 +929,9 @@ unsafe fn texture_in_with(
             crate::residency::allocation_error(&e);
             tracing::warn!(error = %e, pc, "no block of texture memory");
         }
+        if let Some(h) = &heap {
+            crate::vram::heap(h, crate::vram::Class::Block);
+        }
         if let Some(h) = &heap
             && let Err(e) = crate::host::resident(device, h).and_then(|()| crate::host::mapped(device))
         {
@@ -948,6 +951,7 @@ unsafe fn texture_in_with(
             }
             give_back_with(&made, piece, pc);
             made_now(&made);
+            crate::vram::made(&made, crate::vram::Class::Piece);
             #[cfg(feature = "diagnostics")]
             {
                 crate::book::made(&made, || if pc { "a texture in a PC block" } else { "a texture in a block" }.into());
