@@ -87,6 +87,9 @@ fi
 export __GL_SHADER_DISK_CACHE=1 __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
 export __GL_SHADER_DISK_CACHE_SIZE="${__GL_SHADER_DISK_CACHE_SIZE:-10737418240}"
 export __GL_SHADER_DISK_CACHE_PATH="${__GL_SHADER_DISK_CACHE_PATH:-$HOME/.cache/foxhound/nv-shaders}"
+# vkd3d-proton writes its pipeline cache to its working directory otherwise (the checkout, when run from it).
+export VKD3D_SHADER_CACHE_PATH="${VKD3D_SHADER_CACHE_PATH:-$HOME/.cache/foxhound/vkd3d}"
+mkdir -p "$VKD3D_SHADER_CACHE_PATH"
 mkdir -p "$__GL_SHADER_DISK_CACHE_PATH"
 
 logdir="${VICTORY_LINUX_LOGS:-$HOME/.local/state/foxhound/logs}"
@@ -160,6 +163,12 @@ declare -A s=(
   # left unhandled under Wine, whose changes of protection are slower (crash at the FSR set-up, 3 of 3 runs;
   # 7 minutes without a crash this way).
   [VICTORY_FAULT_UNLOCKED]=0 [VICTORY_FAULT_ASK]=1
+  # Proton: the title's own page mappings (XMemMapPhysicalPages) kept in the books too, not only the copies'.
+  # In the diagnostics run of 2026-12-01 the 4-20 fps bursts after entering an area waited mostly on those
+  # calls (tl.60/75/90: 3.1-3.9 s of the slow frames' chains in 10 s, then VirtualQuery and VirtualProtect
+  # under them): every host view is a map and an unmap behind Wine's one lock on virtual memory, which our
+  # guards' protection changes take too. `--set VICTORY_SOFT_VIEWS=copies`: the Windows default.
+  [VICTORY_SOFT_VIEWS]=1
 )
 if [[ $console == series-x ]]; then
   case "$res" in
