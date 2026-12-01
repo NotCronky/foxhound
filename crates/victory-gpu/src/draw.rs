@@ -1197,40 +1197,15 @@ fn root_view(list: &HostList, address: u64, srv: bool) -> Option<u64> {
     let shadow = crate::shadow::find(address, 1)?;
     let len = shadow
         .left(address)
-        .min(if srv { limit } else { CONSTANTS_ROOM });
+        .min(if srv { limit } else { 1 << 16 });
     let gpu = shadow.gpu(address);
-    if !srv && len < CONSTANTS_ROOM && cbv_pad() {
-        // Near its copy's end: the shader may read up to 64 KiB from here,
-        // past the end of the copy's memory (see [`cbv_pad`]).
-        return list.fill_scratch_in(address as *const u8, len, CONSTANTS_ROOM);
-    }
     if srv || gpu % 256 == 0 {
         shadow.refresh(list, address, len);
         #[cfg(feature = "diagnostics")]
         crate::book::root(gpu, len);
         return Some(gpu);
     }
-    list.fill_scratch_in(address as *const u8, len, if srv { len } else { CONSTANTS_ROOM })
-}
-
-/// The bytes a root constant buffer may be read for: D3D12's largest.
-const CONSTANTS_ROOM: u64 = 1 << 16;
-
-/// Whether a root constant buffer that begins less than 64 KiB before the
-/// end of its host copy is given a copy in upload memory 64 KiB long
-/// (`VICTORY_CBV_PAD=0`: its place in the host copy, as before).
-///
-/// Why: a root view is a bare GPU address, and a shader reads its constant
-/// buffer up to the size it declares, with no bounds. Past the end of a
-/// host copy there may be no memory at all. Under Proton (vkd3d-proton on
-/// NVIDIA) such a read is a GPU page fault that loses the device: every run
-/// of 2026-12-01 froze on `NVRM: Xid 31 ... GPCCLIENT_GCC ... FAULT_PDE`
-/// (the constant cache) at addresses ending in the same few pages
-/// (`0x5_8d249000`, `0x5_8d7ff000`, `0x7_017ff000`), between 1.5 and 14
-/// minutes in.
-fn cbv_pad() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_CBV_PAD").is_none_or(|v| v != "0"))
+    list.fill_scratch(address as *const u8, len)
 }
 
 macro_rules! once {

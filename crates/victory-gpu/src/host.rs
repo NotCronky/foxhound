@@ -8559,18 +8559,14 @@ impl HostList {
 
     /// The host address of `len` bytes of scratch memory that hold the title
     /// memory at `src` as of the list's submission: one fill for every ask
-    /// until the list next writes title memory, in `room` bytes of it
-    /// (`room` >= `len`): the bytes past `len` are mapped but not written,
-    /// for a reader that may look further than the bytes there are (a
-    /// constant buffer, read up to its declared size).
-    pub(crate) fn fill_scratch_in(&self, src: *const u8, len: u64, room: u64) -> Option<u64> {
-        // (One made with room past its bytes is not one made without.)
-        let key = (src as usize, len as usize | usize::from(room > len) << 62);
+    /// until the list next writes title memory.
+    pub(crate) fn fill_scratch(&self, src: *const u8, len: u64) -> Option<u64> {
+        let key = (src as usize, len as usize);
         let known = self.deferred().filled.get(&key).copied();
         if known.is_some() {
             return known;
         }
-        let (gpu, to) = self.scratch(room.max(len))?;
+        let (gpu, to) = self.scratch(len)?;
         self.defer_fill(to, src, len as usize);
         self.deferred().filled.insert(key, gpu);
         Some(gpu)
