@@ -118,3 +118,25 @@ The whole-run numbers are dominated by what came after 6 minutes, described belo
 - At 374 s the log says "textures picked by index: the card has no room for more; they wait". From then on the run held at 5–10 fps until the game froze.
 - `VICTORY_VRAM_BUDGET_MB=10240` did not help earlier.
 - Next: find what fills the card (textures picked by index that are never let go, or repeated "changed after its upload" re-uploads) and evict it.
+
+### Diag run with memory reports (2026-12-01, 07:35)
+
+**Card memory, as foxhound reads it through vkd3d-proton.**
+- The budget fell from 14.7 GB to 13.6 GB over the run; use rose to 12.7 GB. foxhound stays inside the budget it is given.
+- At 3 minutes, what the card held:
+
+| What | Size |
+|---|---|
+| Host copies of textures the title fills | 6.5–7.1 GB |
+| Host copies the host renders to or writes | 1.4 GB |
+| Windows (copies of title buffers) | 3.3 GB |
+
+- Of the texture copies, about 2.4 GB were textures whose title memory was no longer mapped. No slot showed them; the sweep kept them because it waits for them to go idle.
+- The sweep began letting textures go only at about 93% of the budget (0.4 GB, then 1.7 GB, between 07:37:49 and 07:38:51).
+
+**Every run today ends in a GPU page fault, not a crash of ours.**
+- The kernel log has `NVRM: Xid 31 ... MMU Fault: ENGINE GRAPHICS GPCCLIENT_GCC ... FAULT_PDE ACCESS_TYPE_VIRT_READ` at the moment each run froze: 06:16, 06:27, 06:44, 06:53, 07:26 (the release run) and 07:38:52 (this run).
+- The fault address is nearly always the same GPU address, `0x5_8d249000`.
+- GCC is the GPU's constant cache. A shader read constants, or a root descriptor, at a GPU virtual address whose memory had been freed or was never mapped.
+- vkd3d-proton passes root CBV/SRV/UAV as raw GPU addresses, which have no robustness, so a dangling one faults the device. The Windows driver may tolerate it where Linux does not.
+- Suspects: a root or constant-buffer view of a host buffer that was let go (windows outside buffers: 681 let go, 3.2 GB), or one made from an address off its copy ("constant buffer not 256-byte aligned on the host" is in the logs).
