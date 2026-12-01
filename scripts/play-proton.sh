@@ -90,6 +90,13 @@ if [[ ! -f "$WINEPREFIX/version" || ( -d "$PROTONPATH" && "$PROTONPATH/version" 
   PROTON_VERB=run umu-run "$victory" --help >/dev/null 2>&1 || true
 fi
 export PROTON_VERB="${PROTON_VERB:-runinprefix}"
+# `runinprefix` also skips the DLL overrides Proton sets with its prefix files (proton: update_prefix_files),
+# so Wine's builtin dxgi and its own vkd3d (libvkd3d-1.dll) were used and crashed making the swapchain.
+# Set them as Proton's `run` does: DXVK, vkd3d-proton (the prefix's, or the one beside victory.exe), NVAPI.
+if [[ "$PROTON_VERB" == runinprefix ]]; then
+  ovr="dxgi,d3d11,d3d10core,d3d9=n;d3d12,d3d12core=n,b;nvapi64,nvofapi64,nvapi=n;nvcuda=b"
+  export WINEDLLOVERRIDES="$ovr${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+fi
 
 cd "$repo"   # victory.toml is read from here
 if ((raw)); then exec "${wrap[@]}" umu-run "$victory" "${rawargs[@]}"; fi
