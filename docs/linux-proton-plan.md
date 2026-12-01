@@ -1,0 +1,80 @@
+# Plan: build on CachyOS, run through Proton
+
+Status: plan, nothing implemented yet. foxhound targets `x86_64-pc-windows-msvc` only
+(`rust-toolchain.toml`) and talks to Win32/D3D12 directly, so the route is: cross-build a
+Windows `victory.exe` on Linux, run it under Proton (vkd3d-proton turns D3D12 into Vulkan).
+
+The code already knows about Wine/Proton: `on_wine()` changes title-memory sections
+(`crates/victory-hle/src/modules/xmem.rs`), vkd3d-proton pipeline workarounds
+(`crates/victory-gpu/src/pipeline/host.rs`, `pipeline/library.rs`), the WARP adapter quirk
+(`crates/victory-gpu/src/host.rs`), and pipelines kept between starts (PR #66).
+
+## Proven in the earlier VIctory-NVIDIA tree
+
+A sibling tree (the VIctory fork foxhound derives from) already ran on this machine
+(CachyOS, RTX 4070 Ti SUPER, driver 620.x). What it showed:
+
+- **Cross-build works** with `cargo xwin build --release --locked -p victory --target
+  x86_64-pc-windows-msvc` (clang + lld + cargo-xwin, pinned toolchain).
+- **Proton Experimental, not GE-Proton 11-7**: GE crashed in `vkCreateComputePipelines`.
+- **Proton's dxil-spirv overflows its stack on 7 of the title's shaders**, so those pipelines
+  never finish. Fix: a vkd3d-proton built from source with a newer dxil-spirv
+  (`~/src/vkd3d-proton`, `build64`), with `d3d12.dll` + `d3d12core.dll` placed beside
+  `victory.exe` and `WINEDLLOVERRIDES="d3d12,d3d12core=n,b"`. This was the big fps win.
+- **`VICTORY_PIPELINE_WAIT_MS=0`**: don't stall a frame on pipelines still compiling (the
+  default 500 ms/frame on the stuck pipelines took it from ~22 to 3.7 fps). foxhound reads it.
+- **`VICTORY_GUARD_HOT=50`**: write-guard faults cost ~150 us each under Wine (~360/frame);
+  keeping hot blocks open gave ~22.3 -> ~23.3 fps. foxhound reads it.
+- **NVAPI for DLSS**: `PROTON_ENABLE_NVAPI=1 DXVK_ENABLE_NVAPI=1 PROTON_HIDE_NVIDIA_GPU=0`.
+- **Skip the Agility SDK path**: D3D12 is vkd3d-proton, not Windows 10's. VIctory-NVIDIA had
+  `VICTORY_WINDOWS_BUILD` (`apps/victory/src/main.rs`) to fake the Windows build; foxhound
+  does not have it yet (port it, or detect Wine in `agility.rs`).
+- **Big persistent NVIDIA shader cache**: `__GL_SHADER_DISK_CACHE=1`,
+  `__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1`, 10 GB size, fixed path.
+- **Preload outside the game**: the F1 menu's preload restarts itself, and the restart does not
+  come back under Proton; run the preload as its own step first.
+- **`game-performance`** (CachyOS) as the CPU-governor wrapper; `gamemoderun` spams inside the
+  Proton sandbox.
+- **Logs per run** to `~/.local/state/victory/logs` (`VICTORY_LOG_FILE` + `tee` of the
+  console); `PROTON_LOG=1` only on demand, it logs every handled exception.
+- Seen in every console log, harmless so far: `unable to use parent for game drive, path
+  /home` (game under `$HOME`). Moving the game outside `/home` or to its own mount silences it.
+
+The later boot crashes in that tree came after its own changes, not from the Proton setup;
+start from the known-good setup above and change one thing at a time.
+
+## Steps
+
+1. **Cross-build** — add `scripts/build-linux.sh` (port of the VIctory-NVIDIA one):
+   checks clang/lld-link/cargo-xwin, then `cargo xwin build`. Verify `delayimp.lib` is in
+   `~/.xwin/crt/lib/x86_64` (`apps/victory/build.rs` links it for MSVC); if lld-link rejects
+   `/EXPORT:...,DATA`, gate those args. Smoke tests:
+   `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=wine cargo xwin test --workspace` (skip the
+   dxil.dll validator tests at first).
+2. **Fixed vkd3d-proton** — rebuild `~/src/vkd3d-proton` (dxil-spirv submodule at the fixed
+   revision), copy `d3d12.dll`/`d3d12core.dll` beside `victory.exe`. Write the exact build
+   steps into `docs/linux-proton.md` so they are not lost again.
+3. **Launch script** — add `scripts/play-proton.sh` (port of VIctory-NVIDIA's), adjusted for
+   foxhound: `run <game> --execute` (foxhound has no `play`/`--set`; check its CLI and pass the
+   switches as env, which Wine forwards), Proton Experimental default, the env above,
+   `VICTORY_PIPELINE_WAIT_MS=0`, `VICTORY_GUARD_HOT=50`, fixed `WINEPREFIX`, fixed exe path
+   (the driver caches pipelines per program path), per-run logs, `game-performance` wrapper,
+   a `preload` mode.
+4. **Agility SDK under Wine** — port `VICTORY_WINDOWS_BUILD` or skip the Agility prompt when
+   `on_wine()`; keep `d3d12.dll` delay-loaded so the override from step 2 wins.
+5. **First runs, no DLSS** — `victory.exe config`, then the title with Series S profile,
+   then Series X 1440p. One change at a time; keep each run's logs.
+6. **Memory** — the title commits ~48 GB. Make RAM + swap/zram cover ~52 GB, keep
+   `vm.overcommit_memory` at 0 or 1. Prefix on ext4/btrfs/xfs (sparse section files).
+7. **DLSS / Frame Generation** — Streamline SDK per `docs/dlss.md`, then
+   `upscaler-check --device` and `--present` under Proton.
+8. **Launcher (optional)** — `Foxhound.exe` needs .NET Framework's `csc.exe`; try Mono `mcs`
+   or protontricks `dotnet48`. Its settings could feed `play-proton.sh` instead.
+
+## Risks
+
+- vkd3d-proton coverage of the title's D3D12 use (tiled resources, new pipelines). Tools:
+  `VICTORY_D3D12_DEBUG`, the diag build, `PROTON_LOG=1`, `VKD3D_DEBUG`.
+- Win32-only features (keep-awake, page-file warning, registry GPU pick) may warn or need
+  their `VICTORY_*` switch off.
+- Expect lower fps than the README's Windows figures on NVIDIA + vkd3d-proton.
