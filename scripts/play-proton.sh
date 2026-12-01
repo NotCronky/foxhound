@@ -149,6 +149,11 @@ declare -A s=(
   # Proton: draw without pipelines still compiling instead of waiting up to 500 ms a frame for them
   # (VIctory-NVIDIA on this machine: 3.7 -> ~22 fps with Proton's own vkd3d-proton).
   [VICTORY_PIPELINE_WAIT_MS]=0
+  # Proton: write faults handled the careful way. With the guards' lock left out and the "opened" bit in
+  # place of asking (the Windows defaults), several title threads writing to one block about 45 s in were
+  # left unhandled under Wine, whose changes of protection are slower (crash at the FSR set-up, 3 of 3 runs;
+  # 7 minutes without a crash this way).
+  [VICTORY_FAULT_UNLOCKED]=0 [VICTORY_FAULT_ASK]=1
 )
 if [[ $console == series-x ]]; then
   case "$res" in
