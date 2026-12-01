@@ -8,6 +8,7 @@
 #   scripts/play-proton.sh <game> --res 1080to1440|4k         other output (Series X only)
 #   scripts/play-proton.sh <game> --dlss off|dlaa|quality|balanced|performance [--framegen]
 #   scripts/play-proton.sh <game> --fps 60                    frame interval
+#   scripts/play-proton.sh <game> --mangohud                  fps overlay + a frame-time CSV per run in the log folder
 #   scripts/play-proton.sh <game> --build diag                diagnostics build
 #   scripts/play-proton.sh <game> --prepare-only | --no-prepare
 #   scripts/play-proton.sh <game> --set VICTORY_X=1 ...       add or override a switch (repeatable)
@@ -20,7 +21,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 
 build=release console=series-x res=1440 dlss=balanced framegen=0 fps=0 prepare=1 prepare_only=0
-game="${VICTORY_GAME_DIR:-}" raw=0
+game="${VICTORY_GAME_DIR:-}" raw=0 mangohud=0
 declare -a more=() rawargs=()
 while (($#)); do
   case "$1" in
@@ -29,6 +30,7 @@ while (($#)); do
     --res) res="$2"; shift ;;
     --dlss) dlss="$2"; shift ;;
     --framegen) framegen=1 ;;
+    --mangohud) mangohud=1 ;;
     --fps) fps="$2"; shift ;;
     --build) build="$2"; shift ;;
     --prepare-only) prepare_only=1 ;;
@@ -92,6 +94,10 @@ mkdir -p "$logdir"
 [[ -n "${VICTORY_DEBUG:-}" ]] && export PROTON_LOG=1 PROTON_LOG_DIR="$logdir"
 # CachyOS CPU performance profile while running (gamemoderun spams inside the Proton sandbox).
 wrap=()
+if ((mangohud)); then
+  # MangoHud's Vulkan layer sees vkd3d-proton's frames; every frame's time goes to a CSV (F2 stops/starts).
+  export MANGOHUD=1 MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-fps,frametime,frame_timing,gpu_stats,cpu_stats,vram,ram,autostart_log=1,log_interval=0,output_folder=$logdir}"
+fi
 command -v game-performance >/dev/null && wrap+=(game-performance)
 
 # Proton's usual `run` verb starts programs through its steam.exe wrapper, which drops their console output.
